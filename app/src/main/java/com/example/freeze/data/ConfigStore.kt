@@ -112,6 +112,8 @@ class ConfigStore(context: Context) {
                         name = name,
                         enabled = o.optBoolean("enabled", true),
                         iconKey = TileIcons.normalize(o.optString("iconKey")),
+                        // 缺省 true：老配置导入后行为不变
+                        autoRestoreOnSecondTap = o.optBoolean("autoRestoreOnSecondTap", true),
                         actions = actions
                     )
                 )
@@ -133,6 +135,7 @@ class ConfigStore(context: Context) {
             put("name", profile.name)
             put("enabled", profile.enabled)
             put("iconKey", profile.iconKey)
+            put("autoRestoreOnSecondTap", profile.autoRestoreOnSecondTap)
             val actions = JSONArray()
             for (action in profile.actions) actions.put(actionToJson(action))
             put("actions", actions)

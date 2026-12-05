@@ -6,6 +6,7 @@ import com.example.freeze.data.ConfigStore
 import com.example.freeze.data.LogDirection
 import com.example.freeze.data.LogResult
 import com.example.freeze.data.LogStore
+import com.example.freeze.data.SlotDirectionStore
 import com.example.freeze.model.Action
 import com.example.freeze.model.FreezeAppAction
 import com.example.freeze.model.TileProfile
@@ -85,6 +86,7 @@ class ProfileRunner(
     private val logStore: LogStore,
     private val catalog: AppCatalog,
     private val ownPackageName: String,
+    private val directionStore: SlotDirectionStore,
     private val registry: ActionRegistry = ActionRegistry()
 ) {
 
@@ -109,7 +111,7 @@ class ProfileRunner(
             return RunReport(slotId, requestedMode, emptyList(), false, "该槽位已停用")
         }
 
-        var gateway = shell.state.value
+        val gateway = shell.state.value
         // 只有"确定不能执行"才拦；NotRunning 是可疑状态，refresh() 会真的去绑一次。
         if (gateway.blocksExecution) {
             val reason = describeGateway(gateway)
@@ -132,10 +134,8 @@ class ProfileRunner(
 
         _runningSlots.value = _runningSlots.value + slotId
         try {
-            val evaluation = evaluate(profile)
             val effectiveMode = when (requestedMode) {
-                RunMode.AUTO ->
-                    if (evaluation.allSatisfied) RunMode.RESTORE else RunMode.APPLY
+                RunMode.AUTO -> decideAutoMode(slotId, profile)
                 else -> requestedMode
             }
             val direction =
@@ -153,9 +153,22 @@ class ProfileRunner(
             }
 
             val after = evaluate(profile)
-            val resultFlag = if (outcomes.any {
-                    it.result == OutcomeResult.FAILED || it.result == OutcomeResult.REJECTED
-                }) LogResult.FAILED else LogResult.DONE
+            val hasFailure = outcomes.any {
+                it.result == OutcomeResult.FAILED || it.result == OutcomeResult.REJECTED
+            }
+            // 只有整组都成功才记住方向。若有失败，下一次仍按原方向重试，
+            // 而不是跳到反向把半生效的状态搅得更乱。
+            if (!hasFailure) {
+                directionStore.put(
+                    slotId,
+                    if (effectiveMode == RunMode.RESTORE) {
+                        SlotDirectionStore.Direction.RESTORE
+                    } else {
+                        SlotDirectionStore.Direction.APPLY
+                    }
+                )
+            }
+            val resultFlag = if (hasFailure) LogResult.FAILED else LogResult.DONE
             logStore.add(
                 slotId,
                 LogDirection.INFO,
@@ -176,6 +189,29 @@ class ProfileRunner(
         }
     }
 
+    /**
+     * AUTO 模式该"生效"还是"恢复"。
+     *
+     * 判定顺序（v1.3.0 修复"再次点击无法恢复"）：
+     * 1) 开关关闭 → 永远 APPLY，用户要的单向行为；
+     * 2) 有明确的"上次方向"记录 → 取反。这与回读结果解耦，是主判据：
+     *    只要上次真的成功生效过，这次一定是恢复，不受 Unknown 影响；
+     * 3) 没有历史记录（首次使用 / 清过数据）→ 回读兜底：全部达标则恢复，否则生效。
+     *
+     * 修复前的写法只看 3)，而 evaluate() 只要有一条状态查询返回 Unknown，
+     * allSatisfied 就恒为 false，导致每次点击都 APPLY——这就是"无法恢复"。
+     */
+    private suspend fun decideAutoMode(slotId: Int, profile: TileProfile): RunMode {
+        if (!profile.autoRestoreOnSecondTap) return RunMode.APPLY
+        when (directionStore.last(slotId)) {
+            SlotDirectionStore.Direction.APPLY -> return RunMode.RESTORE
+            SlotDirectionStore.Direction.RESTORE -> return RunMode.APPLY
+            null -> Unit
+        }
+        val evaluation = evaluate(profile)
+        return if (evaluation.allSatisfied) RunMode.RESTORE else RunMode.APPLY
+    }
+
     private suspend fun executeOne(
         slotId: Int,
         direction: LogDirection,
@@ -192,9 +228,10 @@ class ProfileRunner(
                 log(slotId, direction, action, LogResult.SKIPPED, "无需变更：当前状态已满足")
                 return ActionOutcome(action, OutcomeResult.SKIPPED, "无需变更")
             }
-            is QueryResult.Unknown -> {
-                return failed(slotId, direction, action, before.reason)
-            }
+            // 状态读不出来时不再直接放弃：读不到不代表已经生效，反而常常说明
+            // 目标正处于要被切换的状态（例如刚被冻结，pm 列表还没刷新）。
+            // 继续执行，成败交给执行器 + 执行后回读判定，这样"恢复"才点得动。
+            is QueryResult.Unknown -> Unit
             is QueryResult.Unsatisfied -> Unit
         }
 
@@ -240,7 +277,12 @@ class ProfileRunner(
                         log(slotId, direction, action, LogResult.DONE, execResult.detail)
                         ActionOutcome(action, OutcomeResult.DONE, execResult.detail.ifBlank { "成功" })
                     }
-                    is QueryResult.Unknown -> failed(slotId, direction, action, "回读失败: ${verify.reason}")
+                    is QueryResult.Unknown -> {
+                        // 执行器已成功、只是回读读不出来：记为 DONE 并在消息里注明，
+                        // 不要判 FAILED。否则用户看到"失败"会反复点，状态越点越乱。
+                        log(slotId, direction, action, LogResult.DONE, "已执行，回读未确认：${verify.reason}")
+                        ActionOutcome(action, OutcomeResult.DONE, "已执行（回读未确认）")
+                    }
                     is QueryResult.Unsatisfied -> failed(
                         slotId,
                         direction,
@@ -290,14 +332,22 @@ class ProfileRunner(
             return SlotSnapshot(slotId, profile.name, profile.enabled, false, SlotPhase.Restored, describeGateway(gateway))
         }
         val evaluation = evaluate(profile)
-        val phase = if (evaluation.allSatisfied) SlotPhase.Applied else SlotPhase.Restored
+        // 磁贴高亮同样优先看方向记录：回读 Unknown 时不再误显示成"未生效"，
+        // 否则用户看到磁贴没亮，会以为根本没执行成功。
+        val lastDirection = directionStore.last(slotId)
+        val applied = when {
+            lastDirection == SlotDirectionStore.Direction.APPLY -> true
+            lastDirection == SlotDirectionStore.Direction.RESTORE -> false
+            else -> evaluation.allSatisfied
+        }
+        val phase = if (applied) SlotPhase.Applied else SlotPhase.Restored
         return SlotSnapshot(
             slotId = slotId,
             profileName = profile.name,
             enabled = profile.enabled,
             gatewayReady = true,
             phase = phase,
-            detail = evaluation.unknownReason ?: if (evaluation.allSatisfied) "已生效" else "未生效"
+            detail = evaluation.unknownReason ?: if (applied) "已生效" else "未生效"
         )
     }
 

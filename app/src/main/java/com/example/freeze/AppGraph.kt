@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.freeze.data.AppCatalog
 import com.example.freeze.data.ConfigStore
 import com.example.freeze.data.LogStore
+import com.example.freeze.data.SlotDirectionStore
 import com.example.freeze.engine.ProfileRunner
 import com.example.freeze.shell.ShizukuShellGateway
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +26,7 @@ object AppGraph {
     val configStore: ConfigStore by lazy { ConfigStore(context()) }
     val logStore: LogStore by lazy { LogStore(context()) }
     val catalog: AppCatalog by lazy { AppCatalog(context()) }
+    val directionStore: SlotDirectionStore by lazy { SlotDirectionStore(context()) }
 
     /** 供磁贴/界面共用的应用级协程作用域（IO 线程，不阻塞 onClick）。 */
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -35,7 +37,8 @@ object AppGraph {
             configStore = configStore,
             logStore = logStore,
             catalog = catalog,
-            ownPackageName = context().packageName
+            ownPackageName = context().packageName,
+            directionStore = directionStore
         )
     }
 

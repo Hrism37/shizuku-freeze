@@ -347,8 +347,29 @@ private fun ProfileCard(
                 }
             }
 
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("再次点击自动恢复", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (profile.autoRestoreOnSecondTap) {
+                            "打开：点一次生效，再点一次按逆序恢复"
+                        } else {
+                            "关闭：每次点击都只执行生效，恢复请点下方「立即恢复」"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = profile.autoRestoreOnSecondTap,
+                    onCheckedChange = {
+                        onProfileChange(profile.copy(autoRestoreOnSecondTap = it))
+                    }
+                )
+            }
+
             Text(
-                "动作（按顺序执行；再次点击磁贴按逆序执行反向动作）",
+                "动作（按顺序执行；恢复时按逆序执行反向动作）",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

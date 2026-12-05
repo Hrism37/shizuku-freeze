@@ -23,6 +23,16 @@ data class TileProfile(
     val enabled: Boolean = true,
     /** 图标 key：freeze / restore / shield，运行时映射到 VectorDrawable。 */
     val iconKey: String = TileIcons.FREEZE,
+    /**
+     * 再次点击磁贴时是否自动执行反向动作（恢复）。
+     *
+     * true（默认）：点一次生效，再点一次恢复，行为与最初需求一致；
+     * false：每次点击都只执行"生效"，需要恢复请到应用内点「立即恢复」。
+     *
+     * 这个开关是给"一个磁贴只想当单向开关用"的场景准备的，避免误触把刚冻结的
+     * 应用又放出来。默认 true 保持老用户的行为不变（导入旧配置时缺省即为 true）。
+     */
+    val autoRestoreOnSecondTap: Boolean = true,
     val actions: List<Action> = emptyList()
 ) {
     companion object {
