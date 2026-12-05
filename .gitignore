@@ -8,3 +8,6 @@ captures/
 .idea/
 *.iml
 .DS_Store
+
+# CI 下载的构建产物
+.ci-artifacts/
