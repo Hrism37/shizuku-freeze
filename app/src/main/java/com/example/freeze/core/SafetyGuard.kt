@@ -27,7 +27,10 @@ object SafetyGuard {
         "com.android.permissioncontroller" to "权限控制器",
         "com.google.android.permissioncontroller" to "权限控制器（Google）",
         // Shizuku / Sui 是本项目的唯一特权来源，冻结后无法执行任何操作。
-        "moe.shizuku.privilege" to "Shizuku 本体",
+        // 官方包名是 moe.shizuku.privileged.api；这里仍保留旧的错误写法作为兜底，
+        // 防止历史配置或第三方改包名的 Shizuku 分支绕过黑名单。
+        "moe.shizuku.privileged.api" to "Shizuku 本体",
+        "moe.shizuku.privilege" to "Shizuku 本体（旧版包名）",
         "rikka.sui" to "Sui"
     )
 
