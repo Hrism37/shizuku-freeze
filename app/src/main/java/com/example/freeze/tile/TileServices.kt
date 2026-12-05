@@ -1,55 +1,32 @@
 package com.example.freeze.tile
 
-import android.service.quicksettings.Tile
+import android.content.ComponentName
 import android.service.quicksettings.TileService
-import android.widget.Toast
-import com.example.freeze.R
 
 /**
- * 三个槽位共用同一套磁贴生命周期逻辑；阶段三接入配置与执行引擎，
- * 现在先保证清单声明、label/状态刷新链路可编译、可部署验证。
+ * 三个槽位共用同一套磁贴生命周期逻辑。
+ * 磁贴标题、图标、点击行为全部从本地配置读取，配置变更后调用 updateTile 刷新。
  */
 abstract class BaseSlotTileService(private val slotId: Int) : TileService() {
 
+    private fun componentName(): ComponentName = ComponentName(this, javaClass)
+
     override fun onStartListening() {
         super.onStartListening()
-        refreshTile()
+        TileSupport.refresh(this, slotId, componentName())
     }
 
     override fun onTileAdded() {
         super.onTileAdded()
-        refreshTile()
-    }
-
-    private fun refreshTile() {
-        val tile = qsTile ?: return
-        tile.label = getString(labelRes())
-        tile.state = Tile.STATE_INACTIVE
-        tile.updateTile()
+        TileSupport.refresh(this, slotId, componentName())
     }
 
     override fun onClick() {
-        Toast.makeText(this, getString(R.string.tile_stub_click), Toast.LENGTH_SHORT).show()
+        super.onClick()
+        TileSupport.onClick(this, slotId, componentName())
     }
-
-    protected fun slot(): Int = slotId
-
-    protected abstract fun labelRes(): Int
-
-    protected abstract fun iconRes(): Int
 }
 
-class Tile1Service : BaseSlotTileService(1) {
-    override fun labelRes(): Int = R.string.tile1_default_label
-    override fun iconRes(): Int = R.drawable.ic_tile_freeze
-}
-
-class Tile2Service : BaseSlotTileService(2) {
-    override fun labelRes(): Int = R.string.tile2_default_label
-    override fun iconRes(): Int = R.drawable.ic_tile_restore
-}
-
-class Tile3Service : BaseSlotTileService(3) {
-    override fun labelRes(): Int = R.string.tile3_default_label
-    override fun iconRes(): Int = R.drawable.ic_tile_shield
-}
+class Tile1Service : BaseSlotTileService(1)
+class Tile2Service : BaseSlotTileService(2)
+class Tile3Service : BaseSlotTileService(3)

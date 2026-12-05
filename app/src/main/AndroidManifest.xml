@@ -25,6 +25,10 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".LogActivity"
+            android:exported="false" />
+
         <!--
           长按快捷开关时由系统打开此 Activity（见 TileService.ACTION_QS_TILE_PREFERENCES）。
           用 BIND_QUICK_SETTINGS_TILE 保护，只有持有该签名权限的系统可以拉起；

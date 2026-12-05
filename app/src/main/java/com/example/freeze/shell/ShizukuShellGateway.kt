@@ -46,10 +46,10 @@ data class ShellResult(
  *
  * 业务层不得 import rikka.shizuku.*。
  */
-class ShizukuShellGateway(private val context: Context) {
+class ShizukuShellGateway(private val context: Context) : ShellRunner {
 
     private val _state = MutableStateFlow<GatewayState>(GatewayState.NotRunning)
-    val state: StateFlow<GatewayState> = _state.asStateFlow()
+    override val state: StateFlow<GatewayState> = _state.asStateFlow()
 
     private val bindMutex = Mutex()
 
@@ -86,7 +86,7 @@ class ShizukuShellGateway(private val context: Context) {
         _state.value = GatewayState.NotRunning
     }
 
-    suspend fun refresh() {
+    override suspend fun refresh() {
         _state.value = withContext(Dispatchers.IO) {
             when {
                 !isShizukuInstalled(context) -> GatewayState.NotInstalled
@@ -102,7 +102,7 @@ class ShizukuShellGateway(private val context: Context) {
      * 统一执行入口。任何 Shizuku 未就绪的情况都返回失败结果而不是抛异常，
      * 调用方（执行器/自检页）只需要处理 ShellResult。
      */
-    suspend fun exec(command: String, timeoutMs: Long = 10_000): ShellResult = withContext(Dispatchers.IO) {
+    override suspend fun exec(command: String, timeoutMs: Long = 10_000): ShellResult = withContext(Dispatchers.IO) {
         val svc = ensureService()
             ?: return@withContext ShellResult(-1, "", describingState(), false)
         try {
