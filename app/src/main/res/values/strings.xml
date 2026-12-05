@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">冻结开关</string>
+    <string name="tile1_default_label">冻结 1</string>
+    <string name="tile2_default_label">冻结 2</string>
+    <string name="tile3_default_label">冻结 3</string>
+    <string name="tile_stub_click">配置功能将在后续版本提供</string>
+</resources>
