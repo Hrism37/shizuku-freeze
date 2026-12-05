@@ -2,13 +2,14 @@
 
 基于 **Shizuku** 授权的「一键冻结 / 一键恢复」工具：在控制中心点快捷开关，按预设动作组合顺序执行；
 再点一次按逆序执行反向动作恢复。共 3 个快捷开关，各自绑定一组可编辑的动作组合。
+当前支持三类动作：**冻结/恢复应用**、**开关通知使用权**、**开关无障碍服务**。
 
 - 包名：`com.example.freeze`
 - 技术栈：Kotlin + Jetpack Compose + Material3，minSdk 26 / targetSdk 37 / compileSdk 37.2
 - 设备目标：荣耀平板 GT Pro（Android 17，未 root，Shizuku 无线调试激活）
 - 仅自用，不上架
 
-> 这是自用工具，会以 shell 身份修改系统状态（禁用应用、改通知使用权）。**误操作可能导致应用/系统功能异常**，请先读完本文再使用。
+> 这是自用工具，会以 shell 身份修改系统状态（禁用应用、改通知使用权、改无障碍服务）。**误操作可能导致应用/系统功能异常**，请先读完本文再使用。
 
 ---
 
@@ -19,6 +20,7 @@
 | 冻结应用 | `PackageManager.setApplicationEnabledSetting(..., COMPONENT_ENABLED_STATE_DISABLED_USER)`（shell 命令 `pm disable-user`） |
 | 恢复应用 | `COMPONENT_ENABLED_STATE_DEFAULT`（shell 命令 `pm default-state`，**不是** `pm enable`） |
 | 撤销/授予通知使用权 | 读改写 `Settings.Secure.enabled_notification_listeners`，只增删目标组件，绝不整体覆盖；失败时降级 `cmd notification allow_listener / disallow_listener` |
+| 开关无障碍服务 | 读改写 `Settings.Secure.enabled_accessibility_services`，只增删目标 `<包名>/<服务类>`；启用时补总开关 `accessibility_enabled=1`，关闭时只在列表删空后把总开关置 0 |
 | 磁贴状态 | 执行后回读真实状态；Shizuku 未就绪时磁贴不可用 |
 | 配置 | 3 个槽位，可改名称（≤18 字）、图标、启用开关、动作增删排序；JSON 导入导出 |
 | 日志 | 全量本地日志（时间/槽位/动作/目标/结果/错误摘要），可查看、可清空 |
@@ -80,12 +82,19 @@ adb install -r app-debug.apk
 | 恢复应用 UNFREEZE_APP | `pm default-state --user 0 <包名>` |
 | 撤销通知监听 NOTIF_LISTENER_REVOKE | 从 `enabled_notification_listeners` 删除 `<包名>/<类名>` |
 | 授予通知监听 NOTIF_LISTENER_GRANT | 往 `enabled_notification_listeners` 增加 `<包名>/<类名>` |
+| 启用无障碍服务 ACCESSIBILITY_ENABLE | 往 `enabled_accessibility_services` 增加 `<包名>/<服务类>`，并确保 `accessibility_enabled=1` |
+| 关闭无障碍服务 ACCESSIBILITY_DISABLE | 从 `enabled_accessibility_services` 只删目标条目；列表删空时才置 `accessibility_enabled=0` |
 
-- 反向动作由类型自动推导，不需要配两遍：FREEZE ⇄ UNFREEZE，REVOKE ⇄ GRANT。
+- 反向动作由类型自动推导，不需要配两遍：FREEZE ⇄ UNFREEZE，REVOKE ⇄ GRANT，
+ACCESSIBILITY_ENABLE ⇄ ACCESSIBILITY_DISABLE。
 - 一条动作失败不会中断后续动作；执行完会回读校验，以真实状态更新磁贴与日志。
 - 同一槽位正在执行时，重复点击会被忽略（防连点）。
 - 通知监听类动作必须选到**具体组件**（应用内会列出该应用的 NotificationListenerService）；
   应用没有声明通知监听服务时会明确提示「该应用未声明通知监听服务」，不会静默成功。
+- 无障碍类动作同样必须选到具体组件（列出声明了 `BIND_ACCESSIBILITY_SERVICE` 的服务）；
+  应用没有声明无障碍服务时提示「该应用未声明无障碍服务」，不会静默成功。
+- 无障碍的启用/关闭只动目标条目：其它应用已启用的无障碍服务原样保留；
+  关闭时只有在列表被删空后才关总开关，避免连带关掉其它无障碍功能。
 
 ### 默认配置与「预置组合」
 
@@ -124,6 +133,11 @@ fun presetTemplates(): List<PresetTemplate> = emptyList()
           "type": "NOTIF_LISTENER_REVOKE",
           "packageName": "com.example.listenerapp",
           "component": "com.example.listenerapp/.ListenerService"
+        },
+        {
+          "type": "ACCESSIBILITY_ENABLE",
+          "packageName": "com.example.a11yapp",
+          "component": "com.example.a11yapp/.MyAccessibilityService"
         }
       ]
     }
@@ -142,6 +156,8 @@ fun presetTemplates(): List<PresetTemplate> = emptyList()
   执行时若未确认则拒绝。冻结后可能导致系统功能异常，需按第 5 节手动恢复。
 - **通知使用权**只做增量增删；写 secure settings 前先读取原值，删除后若列表为空则不写空值，
   改走 `cmd notification` 降级路径，并在底部弹提示（Toast/Snackbar）。
+- **无障碍服务**同样只做增量增删：绝不整体覆盖 `enabled_accessibility_services`；
+  关闭动作只在列表为空时才关闭总开关，不影响其它无障碍服务。
 - 首次进入应用展示一次性风险说明，确认后才可使用。
 - 全量本地日志，含错误摘要；不联网、不上传。
 
@@ -188,6 +204,11 @@ adb shell pm list packages -d --user 0
 # 恢复通知监听（先读原值，手工加回目标条目，避免写空）
 adb shell settings get secure enabled_notification_listeners
 adb shell settings put secure enabled_notification_listeners "<原值>:<包名/类名>"
+
+# 恢复无障碍服务（先读原值，手工加回目标条目，避免写空）
+adb shell settings get secure enabled_accessibility_services
+adb shell settings put secure enabled_accessibility_services "<原值>:<包名/服务类>"
+adb shell settings put secure accessibility_enabled 1
 ```
 
 没有电脑时：用 Shizuku 授权过的终端类应用（如 Termux + Shizuku 方案）执行同样的 `pm` 命令，

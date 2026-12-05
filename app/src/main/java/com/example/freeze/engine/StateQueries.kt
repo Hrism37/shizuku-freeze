@@ -38,6 +38,19 @@ internal object ShellParsers {
         if (value.isEmpty() || value == "null") return emptyList()
         return value.split(':').map { it.trim() }.filter { it.isNotEmpty() }
     }
+
+    /**
+     * `settings get secure enabled_accessibility_services` 输出 -> 条目列表。
+     * 未设置时输出 null；多条用 : 分隔，格式与通知监听一致（包名/服务类全名）。
+     */
+    fun enabledAccessibilityServices(stdout: String): List<String> {
+        val value = stdout.trim()
+        if (value.isEmpty() || value == "null") return emptyList()
+        return value.split(':').map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    /** `settings get secure accessibility_enabled` 输出是否是 1。 */
+    fun accessibilityMasterEnabled(stdout: String): Boolean = stdout.trim() == "1"
 }
 
 /** 冻结状态查询：以 `pm list packages -d` 的实际结果为准。 */
@@ -76,6 +89,46 @@ class NotificationListenerStateQuery : ActionStateQuery {
             ActionType.NOTIF_LISTENER_GRANT ->
                 if (present) QueryResult.Satisfied else QueryResult.Unsatisfied
             else -> QueryResult.Unknown("NotificationListenerStateQuery 不支持 ${action.type}")
+        }
+    }
+
+/**
+ * 无障碍服务状态查询：
+ * - 启用类：条目在 enabled_accessibility_services 中且总开关 accessibility_enabled=1；
+ * - 关闭类：条目不在列表中即视为满足（不检查总开关，避免误改其它服务）。
+ */
+class AccessibilityStateQuery : ActionStateQuery {
+    override suspend fun query(action: Action, shell: ShellRunner): QueryResult {
+        val component = action.componentClassName
+            ?: return QueryResult.Unknown("无障碍动作缺少组件类名")
+        val flattened = "${action.targetPackageName}/$component"
+        val read = shell.exec("settings get secure enabled_accessibility_services", 15_000)
+        if (!read.ok) {
+            return QueryResult.Unknown(
+                "读取无障碍服务列表失败: " + read.stderr.trim().ifBlank { "exit=" + read.exitCode }
+            )
+        }
+        val entries = ShellParsers.enabledAccessibilityServices(read.stdout)
+        val present = entries.any { it == flattened }
+        return when (action.type) {
+            ActionType.ACCESSIBILITY_ENABLE -> {
+                if (!present) {
+                    QueryResult.Unsatisfied
+                } else {
+                    val master = shell.exec("settings get secure accessibility_enabled", 15_000)
+                    when {
+                        !master.ok -> QueryResult.Unknown(
+                            "读取 accessibility_enabled 失败: " +
+                                master.stderr.trim().ifBlank { "exit=" + master.exitCode }
+                        )
+                        ShellParsers.accessibilityMasterEnabled(master.stdout) -> QueryResult.Satisfied
+                        else -> QueryResult.Unsatisfied
+                    }
+                }
+            }
+            ActionType.ACCESSIBILITY_DISABLE ->
+                if (!present) QueryResult.Satisfied else QueryResult.Unsatisfied
+            else -> QueryResult.Unknown("AccessibilityStateQuery 不支持 ${action.type}")
         }
     }
 }

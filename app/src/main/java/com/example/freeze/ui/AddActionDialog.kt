@@ -29,7 +29,9 @@ import androidx.compose.ui.unit.dp
 import com.example.freeze.core.SafetyGuard
 import com.example.freeze.data.AppCatalog
 import com.example.freeze.data.InstalledApp
-import com.example.freeze.data.ListenerComponent
+import com.example.freeze.data.ServiceComponent
+import com.example.freeze.model.AccessibilityDisableAction
+import com.example.freeze.model.AccessibilityEnableAction
 import com.example.freeze.model.Action
 import com.example.freeze.model.ActionType
 import com.example.freeze.model.FreezeAppAction
@@ -55,7 +57,7 @@ fun AddActionDialog(
     var apps by remember { mutableStateOf<List<InstalledApp>?>(null) }
     var query by remember { mutableStateOf("") }
     var chosenApp by remember { mutableStateOf<InstalledApp?>(null) }
-    var components by remember { mutableStateOf<List<ListenerComponent>>(emptyList()) }
+    var components by remember { mutableStateOf<List<ServiceComponent>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var pendingSystemApp by remember { mutableStateOf<InstalledApp?>(null) }
@@ -73,15 +75,26 @@ fun AddActionDialog(
 
             ActionType.UNFREEZE_APP -> onAdd(UnfreezeAppAction(app.packageName))
 
-            ActionType.NOTIF_LISTENER_REVOKE, ActionType.NOTIF_LISTENER_GRANT -> {
+            ActionType.NOTIF_LISTENER_REVOKE, ActionType.NOTIF_LISTENER_GRANT,
+            ActionType.ACCESSIBILITY_ENABLE, ActionType.ACCESSIBILITY_DISABLE -> {
                 chosenApp = app
                 loading = true
+                val accessibility = actionType.isAccessibilityAction
                 scope.launch {
-                    val list = runCatching { catalog.listenerComponents(app.packageName) }
-                        .getOrDefault(emptyList())
+                    val list = runCatching {
+                        if (accessibility) {
+                            catalog.accessibilityComponents(app.packageName)
+                        } else {
+                            catalog.listenerComponents(app.packageName)
+                        }
+                    }.getOrDefault(emptyList())
                     loading = false
                     if (list.isEmpty()) {
-                        error = "该应用未声明通知监听服务（${app.label} / ${app.packageName}），无法添加此动作。"
+                        error = if (accessibility) {
+                            "该应用未声明无障碍服务（${app.label} / ${app.packageName}），无法添加此动作。"
+                        } else {
+                            "该应用未声明通知监听服务（${app.label} / ${app.packageName}），无法添加此动作。"
+                        }
                     } else {
                         components = list
                         step = AddStep.COMPONENT
@@ -106,7 +119,8 @@ fun AddActionDialog(
                 when (step) {
                     AddStep.TYPE -> "选择动作类型"
                     AddStep.APP -> "选择目标应用"
-                    AddStep.COMPONENT -> "选择通知监听服务"
+                    AddStep.COMPONENT ->
+                        if (type?.isAccessibilityAction == true) "选择无障碍服务" else "选择通知监听服务"
                 }
             )
         },
@@ -201,6 +215,20 @@ fun AddActionDialog(
                                                         component.className
                                                     )
                                                 )
+                                            ActionType.ACCESSIBILITY_ENABLE ->
+                                                onAdd(
+                                                    AccessibilityEnableAction(
+                                                        component.packageName,
+                                                        component.className
+                                                    )
+                                                )
+                                            ActionType.ACCESSIBILITY_DISABLE ->
+                                                onAdd(
+                                                    AccessibilityDisableAction(
+                                                        component.packageName,
+                                                        component.className
+                                                    )
+                                                )
                                             else -> Unit
                                         }
                                     }.padding(vertical = 8.dp)
@@ -261,4 +289,8 @@ private fun typeDescription(type: ActionType): String = when (type) {
     ActionType.UNFREEZE_APP -> "把应用恢复为默认状态（COMPONENT_ENABLED_STATE_DEFAULT）"
     ActionType.NOTIF_LISTENER_REVOKE -> "从系统通知使用权列表中移除该应用的某个监听服务"
     ActionType.NOTIF_LISTENER_GRANT -> "把该应用的某个监听服务加进系统通知使用权列表"
+    ActionType.ACCESSIBILITY_ENABLE ->
+        "把该应用的无障碍服务加入系统 enabled_accessibility_services 并打开总开关（其它服务保留）"
+    ActionType.ACCESSIBILITY_DISABLE ->
+        "只从 enabled_accessibility_services 移除该应用的无障碍服务；删空时才关闭总开关"
 }

@@ -16,9 +16,17 @@ enum class ActionType(
     FREEZE_APP("冻结应用", false),
     UNFREEZE_APP("恢复应用", false),
     NOTIF_LISTENER_REVOKE("撤销通知使用权", true),
-    NOTIF_LISTENER_GRANT("授予通知使用权", true);
+    NOTIF_LISTENER_GRANT("授予通知使用权", true),
+    ACCESSIBILITY_ENABLE("启用无障碍服务", false),
+    ACCESSIBILITY_DISABLE("关闭无障碍服务", false);
 
     val isFreeze: Boolean get() = this == FREEZE_APP
+
+    /** 通知监听与无障碍服务动作都需要再指定包内的具体组件。 */
+    val requiresComponent: Boolean get() = isNotificationAction || isAccessibilityAction
+
+    val isAccessibilityAction: Boolean
+        get() = this == ACCESSIBILITY_ENABLE || this == ACCESSIBILITY_DISABLE
 
     /** 由类型推导反向动作类型；这是"恢复"时使用的方向。 */
     fun reverse(): ActionType = when (this) {
@@ -26,6 +34,8 @@ enum class ActionType(
         UNFREEZE_APP -> FREEZE_APP
         NOTIF_LISTENER_REVOKE -> NOTIF_LISTENER_GRANT
         NOTIF_LISTENER_GRANT -> NOTIF_LISTENER_REVOKE
+        ACCESSIBILITY_ENABLE -> ACCESSIBILITY_DISABLE
+        ACCESSIBILITY_DISABLE -> ACCESSIBILITY_ENABLE
     }
 }
 
@@ -89,6 +99,38 @@ data class GrantNotificationListenerAction(
     override val type: ActionType get() = ActionType.NOTIF_LISTENER_GRANT
     val flattened: String get() = "$targetPackageName/$componentClassName"
     override fun reversed(): Action = RevokeNotificationListenerAction(targetPackageName, componentClassName, note)
+}
+
+/**
+ * 启用某个应用的无障碍服务：
+ * 把 "包名/服务类全名" 增量加入 Settings.Secure 的 enabled_accessibility_services，
+ * 并确保总开关 accessibility_enabled=1（只打开，不影响其它服务）。
+ */
+data class AccessibilityEnableAction(
+    override val targetPackageName: String,
+    override val componentClassName: String,
+    override val note: String = ""
+) : Action() {
+    override val type: ActionType get() = ActionType.ACCESSIBILITY_ENABLE
+    val flattened: String get() = "$targetPackageName/$componentClassName"
+    override fun reversed(): Action =
+        AccessibilityDisableAction(targetPackageName, componentClassName, note)
+}
+
+/**
+ * 关闭某个应用的无障碍服务：
+ * 从 enabled_accessibility_services 中只删除目标条目，其余服务原样保留；
+ * 仅当列表被删空时才把总开关 accessibility_enabled 置 0。
+ */
+data class AccessibilityDisableAction(
+    override val targetPackageName: String,
+    override val componentClassName: String,
+    override val note: String = ""
+) : Action() {
+    override val type: ActionType get() = ActionType.ACCESSIBILITY_DISABLE
+    val flattened: String get() = "$targetPackageName/$componentClassName"
+    override fun reversed(): Action =
+        AccessibilityEnableAction(targetPackageName, componentClassName, note)
 }
 
 /** 校验包名是否像合法 Android 包名，避免把 shell 元字符带进命令。 */

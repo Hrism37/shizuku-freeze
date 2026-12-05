@@ -3,6 +3,7 @@ package com.example.freeze.data
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.accessibilityservice.AccessibilityService
 import android.service.notification.NotificationListenerService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,7 +15,7 @@ data class InstalledApp(
     val enabled: Boolean
 )
 
-data class ListenerComponent(
+data class ServiceComponent(
     val packageName: String,
     val className: String,
     val label: String
@@ -67,7 +68,7 @@ class AppCatalog(private val context: Context) {
      * （系统授予通知监听权限后绑定的就是这类服务），比按类名猜更可靠。
      * 若查不到，调用方必须明确提示"该应用未声明通知监听服务"，不能静默成功。
      */
-    suspend fun listenerComponents(packageName: String): List<ListenerComponent> =
+    suspend fun listenerComponents(packageName: String): List<ServiceComponent> =
         withContext(Dispatchers.IO) {
             val fromServices = runCatching {
                 val info = pm.getPackageInfo(
@@ -77,7 +78,7 @@ class AppCatalog(private val context: Context) {
                 info.services.orEmpty()
                     .filter { it.permission == NotificationListenerService.SERVICE_INTERFACE }
                     .map { serviceInfo ->
-                        ListenerComponent(
+                        ServiceComponent(
                             packageName = packageName,
                             className = serviceInfo.name,
                             label = runCatching {
@@ -97,7 +98,55 @@ class AppCatalog(private val context: Context) {
                         .orEmpty()
                         .filter { it.serviceInfo.packageName == packageName }
                         .map { resolve ->
-                            ListenerComponent(
+                            ServiceComponent(
+                                packageName = packageName,
+                                className = resolve.serviceInfo.name,
+                                label = runCatching {
+                                    resolve.serviceInfo.loadLabel(pm).toString()
+                                }.getOrDefault(resolve.serviceInfo.name)
+                            )
+                        }
+                        .distinctBy { it.className }
+                }.getOrDefault(emptyList())
+            }
+        }
+
+    /**
+     * 查询某包内声明了无障碍服务的组件（service 需要声明
+     * android.permission.BIND_ACCESSIBILITY_SERVICE）。查不到时调用方必须明确提示，
+     * 不允许静默添加一条假动作。
+     */
+    suspend fun accessibilityComponents(packageName: String): List<ServiceComponent> =
+        withContext(Dispatchers.IO) {
+            val fromServices = runCatching {
+                val info = pm.getPackageInfo(
+                    packageName,
+                    PackageManager.GET_SERVICES or PackageManager.MATCH_DISABLED_COMPONENTS
+                )
+                info.services.orEmpty()
+                    .filter { it.permission == "android.permission.BIND_ACCESSIBILITY_SERVICE" }
+                    .map { serviceInfo ->
+                        ServiceComponent(
+                            packageName = packageName,
+                            className = serviceInfo.name,
+                            label = runCatching {
+                                serviceInfo.loadLabel(pm).toString()
+                            }.getOrDefault(serviceInfo.name)
+                        )
+                    }
+            }.getOrDefault(emptyList())
+
+            if (fromServices.isNotEmpty()) {
+                fromServices.distinctBy { it.className }
+            } else {
+                // 兜底：通过系统声明的 intent action 查询。
+                runCatching {
+                    val intent = Intent(AccessibilityService.SERVICE_INTERFACE).setPackage(packageName)
+                    pm.queryIntentServices(intent, PackageManager.GET_META_DATA)
+                        .orEmpty()
+                        .filter { it.serviceInfo.packageName == packageName }
+                        .map { resolve ->
+                            ServiceComponent(
                                 packageName = packageName,
                                 className = resolve.serviceInfo.name,
                                 label = runCatching {

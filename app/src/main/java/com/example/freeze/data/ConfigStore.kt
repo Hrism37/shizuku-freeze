@@ -1,6 +1,8 @@
 package com.example.freeze.data
 
 import android.content.Context
+import com.example.freeze.model.AccessibilityDisableAction
+import com.example.freeze.model.AccessibilityEnableAction
 import com.example.freeze.model.Action
 import com.example.freeze.model.AppConfig
 import com.example.freeze.model.FreezeAppAction
@@ -161,6 +163,10 @@ class ConfigStore(context: Context) {
                     component?.let { RevokeNotificationListenerAction(packageName, it, note) }
                 "NOTIF_LISTENER_GRANT" ->
                     component?.let { GrantNotificationListenerAction(packageName, it, note) }
+                "ACCESSIBILITY_ENABLE" ->
+                    component?.let { AccessibilityEnableAction(packageName, it, note) }
+                "ACCESSIBILITY_DISABLE" ->
+                    component?.let { AccessibilityDisableAction(packageName, it, note) }
                 else -> null
             }
         }

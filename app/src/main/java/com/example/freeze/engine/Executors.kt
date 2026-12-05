@@ -1,5 +1,7 @@
 package com.example.freeze.engine
 
+import com.example.freeze.model.AccessibilityDisableAction
+import com.example.freeze.model.AccessibilityEnableAction
 import com.example.freeze.model.Action
 import com.example.freeze.model.FreezeAppAction
 import com.example.freeze.model.GrantNotificationListenerAction
@@ -149,5 +151,108 @@ class NotificationListenerExecutor : ActionExecutor {
         } else {
             ExecResult.Failure("settings 与 cmd notification 均失败: $raw")
         }
+    }
+}
+
+/**
+ * 无障碍服务开关执行器。
+ *
+ * 与通知监听一致的"增量读改写"原则：只增删目标条目，绝不清空或覆盖其它服务。
+ * - 启用：把条目加入 enabled_accessibility_services，并确保总开关 accessibility_enabled=1；
+ * - 关闭：只删除目标条目；仅当列表被删空时才把总开关置 0，避免误关其它无障碍服务。
+ * Android 17 若限制 shell 写 secure settings，会原样返回错误信息进入日志；
+ * 无障碍没有与 cmd notification 等价的 shell 子命令，因此没有降级路径。
+ */
+class AccessibilityExecutor : ActionExecutor {
+
+    override suspend fun execute(action: Action, shell: ShellRunner): ExecResult {
+        val packageName = action.targetPackageName
+        val component = action.componentClassName
+            ?: return ExecResult.Failure("无障碍动作缺少组件类名")
+        if (!isValidPackageName(packageName)) {
+            return ExecResult.Failure("包名不合法: $packageName")
+        }
+        if (!isValidClassName(component)) {
+            return ExecResult.Failure("组件类名不合法: $component")
+        }
+        val flattened = "$packageName/$component"
+
+        val read = shell.exec("settings get secure enabled_accessibility_services", 15_000)
+        if (!read.ok) {
+            return ExecResult.Failure("读取 enabled_accessibility_services 失败: ${read.stderr.trim()}")
+        }
+        val current = ShellParsers.enabledAccessibilityServices(read.stdout)
+
+        return when (action) {
+            is AccessibilityEnableAction -> enable(shell, current, flattened)
+            is AccessibilityDisableAction -> disable(shell, current, flattened)
+            else -> ExecResult.Failure("AccessibilityExecutor 不支持 ${action.type}")
+        }
+    }
+
+    private suspend fun enable(
+        shell: ShellRunner,
+        current: List<String>,
+        flattened: String
+    ): ExecResult {
+        val next = if (flattened in current) current else current + flattened
+        if (next.size != current.size) {
+            writeList(shell, next)?.let { return it }
+        }
+        val master = shell.exec("settings get secure accessibility_enabled", 15_000)
+        val masterOn = master.ok && ShellParsers.accessibilityMasterEnabled(master.stdout)
+        if (!masterOn) {
+            val set = shell.exec("settings put secure accessibility_enabled 1", 15_000)
+            if (!set.ok) {
+                return ExecResult.Failure(
+                    "服务列表已写入，但打开无障碍总开关失败: exit=${set.exitCode} stderr=${set.stderr.trim()}"
+                )
+            }
+        }
+        val others = (next.size - 1).coerceAtLeast(0)
+        return ExecResult.Success("已启用无障碍服务（保留其余 $others 条）")
+    }
+
+    private suspend fun disable(
+        shell: ShellRunner,
+        current: List<String>,
+        flattened: String
+    ): ExecResult {
+        if (flattened !in current) {
+            return ExecResult.Success("无需变更：条目不存在")
+        }
+        val next = current.filterNot { it == flattened }
+        if (next.isEmpty()) {
+            val del = shell.exec("settings delete secure enabled_accessibility_services", 15_000)
+            if (!del.ok) {
+                return ExecResult.Failure(
+                    "删除 enabled_accessibility_services 失败: exit=${del.exitCode} stderr=${del.stderr.trim()}"
+                )
+            }
+            val off = shell.exec("settings put secure accessibility_enabled 0", 15_000)
+            if (!off.ok) {
+                return ExecResult.Failure(
+                    "列表已清空，但关闭无障碍总开关失败: exit=${off.exitCode} stderr=${off.stderr.trim()}"
+                )
+            }
+            return ExecResult.Success("已移除最后一个无障碍服务，并关闭总开关")
+        }
+        writeList(shell, next)?.let { return it }
+        return ExecResult.Success("已移除目标服务，其余 ${next.size} 条保留")
+    }
+
+    /** 成功返回 null，失败返回带原始错误的 ExecResult.Failure。 */
+    private suspend fun writeList(shell: ShellRunner, entries: List<String>): ExecResult.Failure? {
+        val joined = entries.joinToString(":")
+        val put = shell.exec(
+            "settings put secure enabled_accessibility_services ${shQuote(joined)}",
+            15_000
+        )
+        if (!put.ok) {
+            return ExecResult.Failure(
+                "写入 enabled_accessibility_services 失败: exit=${put.exitCode} stderr=${put.stderr.trim()}"
+            )
+        }
+        return null
     }
 }

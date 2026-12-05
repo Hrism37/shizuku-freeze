@@ -14,14 +14,18 @@ class ActionRegistry {
         ActionType.FREEZE_APP to FreezeStateQuery(),
         ActionType.UNFREEZE_APP to FreezeStateQuery(),
         ActionType.NOTIF_LISTENER_REVOKE to NotificationListenerStateQuery(),
-        ActionType.NOTIF_LISTENER_GRANT to NotificationListenerStateQuery()
+        ActionType.NOTIF_LISTENER_GRANT to NotificationListenerStateQuery(),
+        ActionType.ACCESSIBILITY_ENABLE to AccessibilityStateQuery(),
+        ActionType.ACCESSIBILITY_DISABLE to AccessibilityStateQuery()
     )
 
     private val executors: Map<ActionType, ActionExecutor> = mapOf(
         ActionType.FREEZE_APP to FreezeExecutor(),
         ActionType.UNFREEZE_APP to FreezeExecutor(),
         ActionType.NOTIF_LISTENER_REVOKE to NotificationListenerExecutor(),
-        ActionType.NOTIF_LISTENER_GRANT to NotificationListenerExecutor()
+        ActionType.NOTIF_LISTENER_GRANT to NotificationListenerExecutor(),
+        ActionType.ACCESSIBILITY_ENABLE to AccessibilityExecutor(),
+        ActionType.ACCESSIBILITY_DISABLE to AccessibilityExecutor()
     )
 
     fun query(action: Action): ActionStateQuery =

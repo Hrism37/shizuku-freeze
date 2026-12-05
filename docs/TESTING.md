@@ -79,7 +79,23 @@
 4. 点「立即执行」「立即恢复」按钮：与磁贴行为一致，日志与磁贴状态一致。
 5. 导出配置 → 清空应用数据 → 导入配置：磁贴名称/图标/动作顺序完整恢复。
 
-## 9. 需要 adb 辅助核对的点
+## 9. 新增功能：无障碍服务开关
+
+1. 先在系统设置「无障碍」里确认有 ≥2 个服务处于开启状态，记录
+   `adb shell settings get secure enabled_accessibility_services` 原值。
+2. 配置槽位 2 → 添加动作 → 启用无障碍服务 → 选一个声明了无障碍服务的应用 F（列出其服务组件）；
+   选中后加入动作。若选到没有无障碍服务的应用 E，预期红字：
+   「该应用未声明无障碍服务（应用名 / 包名），无法添加此动作。」
+3. 点「立即执行」：预期日志成功；系统设置里 F 的服务被打开，
+   其它服务的条目与原值一致（`enabled_accessibility_services` 只多了 F）。
+4. 点同一槽位磁贴一次：按逆序执行反向动作（关闭 F）；再点一次：重新启用 F。
+   预期磁贴状态与回读一致。
+5. 关闭 F 后检查 `settings get secure accessibility_enabled`：若还有其他无障碍服务在列表中，
+   该值应保持 1；只有把列表里所有服务都移除后，才应变成 0/被删除。
+6. 在只有 F 一个无障碍服务被启用的前提下关闭 F：预期总开关一并关闭，系统无障碍页面显示全部关闭。
+7. 关闭 Shizuku 后点该槽位磁贴：预期提示不可用、不执行、不崩溃。
+
+## 10. 需要 adb 辅助核对的点
 
 ```bash
 adb shell pm list packages -d --user 0          # 已禁用的包
@@ -88,6 +104,8 @@ adb shell settings get secure enabled_notification_listeners
 adb shell cmd notification allow_listener <包名/类名>    # 降级路径验证
 adb shell cmd notification disallow_listener <包名/类名>
 adb shell pm default-state --user 0 <包名>       # 恢复被冻结应用
+adb shell settings get secure enabled_accessibility_services   # 已启用的无障碍服务
+adb shell settings get secure accessibility_enabled            # 无障碍总开关
 ```
 
 记录：设备型号、系统版本、Shizuku 版本、应用版本、每步实际结果与截图。
