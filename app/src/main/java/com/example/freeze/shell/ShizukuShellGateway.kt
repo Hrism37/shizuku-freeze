@@ -118,7 +118,7 @@ class ShizukuShellGateway(private val context: Context) : ShellRunner {
             }
             val svc = service
             if (svc != null && svc.asBinder().isBinderAlive) {
-                _state.value = GatewayState.Ready(Shizuku.getVersion())
+                _state.value = GatewayState.Ready(safeVersion())
                 return@withContext
             }
             // 未绑定：直接实测一次绑定，这是唯一可信的"能不能用"判据。
@@ -199,7 +199,7 @@ class ShizukuShellGateway(private val context: Context) : ShellRunner {
             }
             service = svc
             lastError = null
-            _state.value = GatewayState.Ready(Shizuku.getVersion())
+            _state.value = GatewayState.Ready(safeVersion())
             svc
         } catch (t: Throwable) {
             runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
@@ -218,6 +218,9 @@ class ShizukuShellGateway(private val context: Context) : ShellRunner {
             null
         }
     }
+
+    /** getVersion() 只读静态字段，但仍包一层：取不到就记 -1，绝不让它把状态探测弄崩。 */
+    private fun safeVersion(): Int = runCatching { Shizuku.getVersion() }.getOrDefault(-1)
 
     private fun describingState(): String = when (val s = _state.value) {
         is GatewayState.NotInstalled ->
