@@ -11,6 +11,7 @@ import com.example.freeze.model.FreezeAppAction
 import com.example.freeze.model.TileProfile
 import com.example.freeze.shell.GatewayState
 import com.example.freeze.shell.ShellRunner
+import com.example.freeze.shell.describeGateway
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,7 +47,7 @@ data class RunReport(
         val rejected = outcomes.count { it.result == OutcomeResult.REJECTED }
         val action = if (mode == RunMode.RESTORE) "恢复" else "生效"
         val state = if (appliedAfter) "当前已生效" else "当前未生效"
-        return "$action完成：成功 $done，跳过 $skipped，失败 $failed，拦截 $rejected；$state"
+        return action + "完成：成功 $done，跳过 $skipped，失败 $failed，拦截 $rejected；$state"
     }
 }
 

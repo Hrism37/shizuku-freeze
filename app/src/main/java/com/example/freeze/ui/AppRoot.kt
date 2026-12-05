@@ -180,7 +180,7 @@ fun AppRoot(
                 ProfileCard(
                     profile = profile,
                     running = profile.id in runningSlots,
-                    latest = logs.latestByAction(),
+                    latest = logStore.latestByAction(),
                     highlighted = highlightedSlot == profile.id,
                     onProfileChange = { configStore.upsertProfile(it) },
                     onAddAction = { addingSlot = profile.id },

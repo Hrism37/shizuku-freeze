@@ -102,7 +102,7 @@ class ShizukuShellGateway(private val context: Context) : ShellRunner {
      * 统一执行入口。任何 Shizuku 未就绪的情况都返回失败结果而不是抛异常，
      * 调用方（执行器/自检页）只需要处理 ShellResult。
      */
-    override suspend fun exec(command: String, timeoutMs: Long = 10_000): ShellResult = withContext(Dispatchers.IO) {
+    override suspend fun exec(command: String, timeoutMs: Long): ShellResult = withContext(Dispatchers.IO) {
         val svc = ensureService()
             ?: return@withContext ShellResult(-1, "", describingState(), false)
         try {
