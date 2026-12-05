@@ -3,7 +3,6 @@ package com.example.freeze.shell
 import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
-import android.content.pm.PackageManager
 import android.os.IBinder
 import com.example.freeze.shell.IShellService
 import com.example.freeze.shell.ShellService
@@ -40,9 +39,14 @@ data class ShellResult(
 
 /**
  * 全应用唯一的 Shizuku 封装层：
- * - 连接/授权/pingBinder 存活检测
+ * - pingBinder 存活检测
  * - UserService 绑定与重连
  * - 统一 exec 入口（超时、异常兜底、原始错误保留）
+ *
+ * 注意：本层**不再做授权预检**，也不主动调 Shizuku.requestPermission()。
+ * 这是针对部分 Android 17 设备上 Shizuku 授权流程异常的处理：直接尝试绑定
+ * UserService，能绑上就执行；绑定/调用被 Shizuku 拒绝时，把原始异常写进
+ * lastError 并映射为 PermissionDenied，由界面提示去 Shizuku 里手动授权。
  *
  * 业务层不得 import rikka.shizuku.*。
  */
@@ -59,6 +63,10 @@ class ShizukuShellGateway(private val context: Context) : ShellRunner {
     @Volatile
     private var activeConnection: ServiceConnection? = null
 
+    /** 最近一次绑定/调用的原始错误，附加到失败结果里便于日志排查。 */
+    @Volatile
+    private var lastError: String? = null
+
     private val userServiceArgs: Shizuku.UserServiceArgs =
         Shizuku.UserServiceArgs(
             ComponentName(context.packageName, ShellService::class.java.name)
@@ -74,12 +82,6 @@ class ShizukuShellGateway(private val context: Context) : ShellRunner {
         scope.launch { refresh() }
     }
 
-    fun requestPermissionIfPossible() {
-        if (Shizuku.pingBinder() && Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            Shizuku.requestPermission(PERMISSION_REQUEST_CODE)
-        }
-    }
-
     fun onBinderDead() {
         service = null
         activeConnection = null
@@ -91,8 +93,6 @@ class ShizukuShellGateway(private val context: Context) : ShellRunner {
             when {
                 !isShizukuInstalled(context) -> GatewayState.NotInstalled
                 !Shizuku.pingBinder() -> GatewayState.NotRunning
-                Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED ->
-                    GatewayState.PermissionDenied
                 else -> GatewayState.Ready(Shizuku.getVersion())
             }
         }
@@ -104,7 +104,7 @@ class ShizukuShellGateway(private val context: Context) : ShellRunner {
      */
     override suspend fun exec(command: String, timeoutMs: Long): ShellResult = withContext(Dispatchers.IO) {
         val svc = ensureService()
-            ?: return@withContext ShellResult(-1, "", describingState(), false)
+            ?: return@withContext ShellResult(-1, "", describingFailure(), false)
         try {
             val seconds = ((timeoutMs + 999) / 1000).toInt().coerceIn(1, 120)
             val bundle = svc.exec(command, seconds)
@@ -117,10 +117,11 @@ class ShizukuShellGateway(private val context: Context) : ShellRunner {
         } catch (t: Throwable) {
             // binder 掉线/服务进程崩溃：清空缓存，下次调用会重新绑定
             service = null
+            lastError = "Shizuku 通道异常: ${t.javaClass.simpleName}: ${t.message}"
             ShellResult(
                 exitCode = -1,
                 stdout = "",
-                stderr = "Shizuku 通道异常: ${t.javaClass.simpleName}: ${t.message}",
+                stderr = lastError.orEmpty(),
                 timedOut = false
             )
         }
@@ -137,10 +138,6 @@ class ShizukuShellGateway(private val context: Context) : ShellRunner {
         }
         if (!Shizuku.pingBinder()) {
             _state.value = GatewayState.NotRunning
-            return@withLock null
-        }
-        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            _state.value = GatewayState.PermissionDenied
             return@withLock null
         }
 
@@ -170,15 +167,25 @@ class ShizukuShellGateway(private val context: Context) : ShellRunner {
                 runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
                 activeConnection = null
                 _state.value = GatewayState.NotRunning
+                lastError = "UserService 绑定超时（${BIND_TIMEOUT_MS / 1000}s 内未回调）"
                 return@withLock null
             }
             service = svc
+            lastError = null
             _state.value = GatewayState.Ready(Shizuku.getVersion())
             svc
         } catch (t: Throwable) {
             runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
             activeConnection = null
-            _state.value = GatewayState.NotRunning
+            val original = "${t.javaClass.simpleName}: ${t.message}"
+            lastError = "绑定 UserService 失败（原始错误: $original）"
+            // Shizuku 在 binder 层拒绝（未授权）时通常是 SecurityException；
+            // 不靠 checkSelfPermission 预判，直接按真实异常归类。
+            _state.value = if (t is SecurityException) {
+                GatewayState.PermissionDenied
+            } else {
+                GatewayState.NotRunning
+            }
             null
         }
     }
@@ -189,14 +196,18 @@ class ShizukuShellGateway(private val context: Context) : ShellRunner {
         is GatewayState.NotRunning ->
             "Shizuku 未运行。无线调试重启后需要在 Shizuku 里重新激活"
         is GatewayState.PermissionDenied ->
-            "Shizuku 已运行但本应用未获授权，请在 Shizuku 里授权"
+            "Shizuku 拒绝了本应用的调用（未授权）。请在 Shizuku 应用里给本应用授权后重试"
         is GatewayState.Ready ->
             "Shizuku 通道连接失败（UserService 未能绑定），可尝试重新打开本应用"
     }
 
+    private fun describingFailure(): String = buildString {
+        append(describingState())
+        lastError?.takeIf { it.isNotBlank() }?.let { append("；").append(it) }
+    }
+
     companion object {
         private const val BIND_TIMEOUT_MS = 10_000L
-        private const val PERMISSION_REQUEST_CODE = 0
         private const val SHIZUKU_PACKAGE = "moe.shizuku.privilege"
         private const val SUI_PACKAGE = "rikka.sui"
 

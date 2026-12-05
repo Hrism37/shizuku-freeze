@@ -7,7 +7,7 @@ fun describeGateway(state: GatewayState): String = when (state) {
     is GatewayState.NotRunning ->
         "Shizuku 未运行。无线调试重启后需要在 Shizuku 里重新激活"
     is GatewayState.PermissionDenied ->
-        "Shizuku 已运行但本应用未获授权，请在 Shizuku 里授权"
+        "Shizuku 拒绝了本应用的调用（未授权）。请到 Shizuku 应用里授权本应用，然后点「重新检测」"
     is GatewayState.Ready ->
         "已连接（Shizuku API v${state.version}）"
 }

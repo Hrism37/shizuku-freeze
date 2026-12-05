@@ -163,7 +163,6 @@ fun AppRoot(
             ShizukuCard(
                 state = gatewayState,
                 describe = describeGateway(gatewayState),
-                onRequestPermission = { gateway.requestPermissionIfPossible() },
                 onRefresh = { scope.launch { runCatching { gateway.refresh() } } }
             )
 
@@ -216,7 +215,7 @@ fun AppRoot(
                     "这是一个自用工具，通过 Shizuku 以 shell 身份执行冻结/恢复与通知监听权限变更。\n\n" +
                         "· 误冻结应用/系统组件可能导致功能异常，需要按 README 手动恢复；\n" +
                         "· 通知监听权限的增删会直接改系统设置，操作前请确认目标；\n" +
-                        "· 所有特权操作都要求 Shizuku 已连接并授权。\n\n" +
+                        "· 所有特权操作都依赖 Shizuku 已激活；本应用不再做应用内授权，若 Shizuku 拒绝调用，请到 Shizuku 应用里授权本应用。\n\n" +
                         "继续使用即表示你理解以上风险。"
                 )
             },
@@ -244,7 +243,6 @@ fun AppRoot(
 private fun ShizukuCard(
     state: com.example.freeze.shell.GatewayState,
     describe: String,
-    onRequestPermission: () -> Unit,
     onRefresh: () -> Unit
 ) {
     Card(Modifier.fillMaxWidth()) {
@@ -252,9 +250,6 @@ private fun ShizukuCard(
             Text("Shizuku 状态", style = MaterialTheme.typography.titleMedium)
             Text(describe, style = MaterialTheme.typography.bodyLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (state is com.example.freeze.shell.GatewayState.PermissionDenied) {
-                    Button(onClick = onRequestPermission) { Text("请求授权") }
-                }
                 TextButton(onClick = onRefresh) { Text("重新检测") }
             }
             Text(
