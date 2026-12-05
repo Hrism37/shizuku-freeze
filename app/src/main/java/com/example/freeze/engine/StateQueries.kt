@@ -91,6 +91,7 @@ class NotificationListenerStateQuery : ActionStateQuery {
             else -> QueryResult.Unknown("NotificationListenerStateQuery 不支持 ${action.type}")
         }
     }
+}
 
 /**
  * 无障碍服务状态查询：
