@@ -12,7 +12,7 @@ import com.example.freeze.R
 import com.example.freeze.engine.RunMode
 import com.example.freeze.engine.SlotPhase
 import com.example.freeze.model.TileIcons
-import com.example.freeze.shell.GatewayState
+import com.example.freeze.shell.blocksExecution
 import com.example.freeze.shell.describeGateway
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -42,7 +42,7 @@ object TileSupport {
         if (tile != null) {
             tile.label = profile?.name?.take(18) ?: "冻结 $slotId"
             tile.state = when {
-                gateway !is GatewayState.Ready -> Tile.STATE_UNAVAILABLE
+                gateway.blocksExecution -> Tile.STATE_UNAVAILABLE
                 profile == null || profile.actions.isEmpty() -> Tile.STATE_INACTIVE
                 else -> Tile.STATE_INACTIVE
             }
@@ -94,7 +94,7 @@ object TileSupport {
         }
 
         val gateway = AppGraph.gateway.state.value
-        if (gateway !is GatewayState.Ready) {
+        if (gateway.blocksExecution) {
             // 未就绪：不执行任何动作，直接给出可读提示并把磁贴置灰。
             runCatching {
                 service.qsTile?.apply {

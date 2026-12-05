@@ -163,6 +163,7 @@ fun AppRoot(
             ShizukuCard(
                 state = gatewayState,
                 describe = describeGateway(gatewayState),
+                detail = gateway.lastErrorText,
                 onRefresh = { scope.launch { runCatching { gateway.refresh() } } }
             )
 
@@ -243,12 +244,23 @@ fun AppRoot(
 private fun ShizukuCard(
     state: com.example.freeze.shell.GatewayState,
     describe: String,
+    detail: String?,
     onRefresh: () -> Unit
 ) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Shizuku 状态", style = MaterialTheme.typography.titleMedium)
             Text(describe, style = MaterialTheme.typography.bodyLarge)
+            // 原始错误直接摊开给用户看，便于判断到底是没装、没启动还是被拒；
+            // 这些信息在本机自用场景下没有泄露风险，比猜更有用。
+            detail?.takeIf { it.isNotBlank() && state !is com.example.freeze.shell.GatewayState.Ready }
+                ?.let {
+                    Text(
+                        "原始错误：$it",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onRefresh) { Text("重新检测") }
             }

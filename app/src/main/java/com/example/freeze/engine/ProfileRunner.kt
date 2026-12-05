@@ -11,6 +11,7 @@ import com.example.freeze.model.FreezeAppAction
 import com.example.freeze.model.TileProfile
 import com.example.freeze.shell.GatewayState
 import com.example.freeze.shell.ShellRunner
+import com.example.freeze.shell.blocksExecution
 import com.example.freeze.shell.describeGateway
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -109,11 +110,8 @@ class ProfileRunner(
         }
 
         var gateway = shell.state.value
-        if (gateway !is GatewayState.Ready) {
-            shell.refresh()
-            gateway = shell.state.value
-        }
-        if (gateway !is GatewayState.Ready) {
+        // 只有"确定不能执行"才拦；NotRunning 是可疑状态，refresh() 会真的去绑一次。
+        if (gateway.blocksExecution) {
             val reason = describeGateway(gateway)
             logStore.add(slotId, LogDirection.INFO, "INFO", "Shizuku", LogResult.FAILED, reason)
             return RunReport(slotId, requestedMode, emptyList(), false, reason)
@@ -279,11 +277,12 @@ class ProfileRunner(
         val profile = configStore.profile(slotId)
             ?: return SlotSnapshot(slotId, "冻结 $slotId", false, false, SlotPhase.NotConfigured, "槽位不存在")
         var gateway = shell.state.value
-        if (gateway !is GatewayState.Ready) {
+        if (gateway !is GatewayState.Ready && !gateway.blocksExecution) {
+            // 状态未知：真的去绑一次，拿到可信结论
             shell.refresh()
             gateway = shell.state.value
         }
-        val ready = gateway is GatewayState.Ready
+        val ready = !gateway.blocksExecution
         if (profile.actions.isEmpty()) {
             return SlotSnapshot(slotId, profile.name, profile.enabled, ready, SlotPhase.NotConfigured, "未配置动作")
         }
