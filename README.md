@@ -87,6 +87,9 @@ adb install -r app-debug.apk
 
 - 反向动作由类型自动推导，不需要配两遍：FREEZE ⇄ UNFREEZE，REVOKE ⇄ GRANT，
 ACCESSIBILITY_ENABLE ⇄ ACCESSIBILITY_DISABLE。
+- 每条动作右侧有勾选框，控制它**是否参与逆向**：勾上（默认）时再次点击磁贴会执行它的反向动作；
+  不勾的条目在恢复时整条跳过，保持原状、不产生任何命令。这样同一个组合里可以混放
+  「需要还原」和「只需执行一次」的动作。
 - 一条动作失败不会中断后续动作；执行完会回读校验，以真实状态更新磁贴与日志。
 - 同一槽位正在执行时，重复点击会被忽略（防连点）。
 - 通知监听类动作必须选到**具体组件**（应用内会列出该应用的 NotificationListenerService）；
