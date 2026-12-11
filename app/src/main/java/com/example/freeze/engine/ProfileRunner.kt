@@ -141,12 +141,22 @@ class ProfileRunner(
             val direction =
                 if (effectiveMode == RunMode.RESTORE) LogDirection.RESTORE else LogDirection.APPLY
             val orderedActions: List<Action> = if (effectiveMode == RunMode.RESTORE) {
-                // 逆序执行反向动作：A,B,C -> reverse(C), reverse(B), reverse(A)
-                profile.actions.asReversed().map { it.reversed() }
+                // 逆序执行反向动作：A,B,C -> reverse(C), reverse(B), reverse(A)。
+                // 未勾选「参与逆向」的条目整条跳过，保持原状不产生任何命令。
+                profile.actions.filter { it.reverseOnSecondTap }
+                    .asReversed()
+                    .map { it.reversed() }
             } else {
                 profile.actions
             }
 
+            if (effectiveMode == RunMode.RESTORE && orderedActions.isEmpty()) {
+                logStore.add(
+                    slotId, LogDirection.INFO, "INFO", profile.name, LogResult.IGNORED,
+                    "没有勾选参与逆向的动作，本次恢复未做任何变更"
+                )
+                return RunReport(slotId, effectiveMode, emptyList(), false, "没有勾选参与逆向的动作")
+            }
             val outcomes = ArrayList<ActionOutcome>(orderedActions.size)
             for (action in orderedActions) {
                 outcomes.add(executeOne(slotId, direction, action))

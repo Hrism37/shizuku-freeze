@@ -147,6 +147,7 @@ class ConfigStore(context: Context) {
             action.componentClassName?.let { put("component", it) }
             if (action.note.isNotBlank()) put("note", action.note)
             if (action is FreezeAppAction) put("systemAppConfirmed", action.systemAppConfirmed)
+            put("reverseOnSecondTap", action.reverseOnSecondTap)
         }
 
         private fun actionFromJson(o: JSONObject): Action? {
@@ -154,22 +155,24 @@ class ConfigStore(context: Context) {
             val packageName = o.optString("packageName")
             val component = o.optString("component").ifBlank { null }
             val note = o.optString("note")
+            val reverseOnSecondTap = o.optBoolean("reverseOnSecondTap", true)
             if (packageName.isBlank()) return null
             return when (type) {
                 "FREEZE_APP" -> FreezeAppAction(
                     targetPackageName = packageName,
                     note = note,
-                    systemAppConfirmed = o.optBoolean("systemAppConfirmed", false)
+                    systemAppConfirmed = o.optBoolean("systemAppConfirmed", false),
+                    reverseOnSecondTap = reverseOnSecondTap
                 )
-                "UNFREEZE_APP" -> UnfreezeAppAction(packageName, note)
+                "UNFREEZE_APP" -> UnfreezeAppAction(packageName, note, reverseOnSecondTap)
                 "NOTIF_LISTENER_REVOKE" ->
-                    component?.let { RevokeNotificationListenerAction(packageName, it, note) }
+                    component?.let { RevokeNotificationListenerAction(packageName, it, note, reverseOnSecondTap) }
                 "NOTIF_LISTENER_GRANT" ->
-                    component?.let { GrantNotificationListenerAction(packageName, it, note) }
+                    component?.let { GrantNotificationListenerAction(packageName, it, note, reverseOnSecondTap) }
                 "ACCESSIBILITY_ENABLE" ->
-                    component?.let { AccessibilityEnableAction(packageName, it, note) }
+                    component?.let { AccessibilityEnableAction(packageName, it, note, reverseOnSecondTap) }
                 "ACCESSIBILITY_DISABLE" ->
-                    component?.let { AccessibilityDisableAction(packageName, it, note) }
+                    component?.let { AccessibilityDisableAction(packageName, it, note, reverseOnSecondTap) }
                 else -> null
             }
         }

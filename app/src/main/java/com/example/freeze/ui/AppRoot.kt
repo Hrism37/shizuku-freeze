@@ -11,6 +11,17 @@ import android.os.Looper
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -49,6 +61,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -199,7 +212,7 @@ fun AppRoot(
             }
 
             Text(
-                "提示：长按控制中心里的磁贴可直接打开本界面；磁贴状态以回读的真实状态为准。",
+                "长按控制中心的磁贴可直接打开本界面。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -240,6 +253,10 @@ fun AppRoot(
     }
 }
 
+/** 动画统一用短时长 + 减速曲线：够顺滑，但不会让人等。 */
+private const val QUICK_MS = 150
+private const val SOFT_MS = 180
+
 @Composable
 private fun ShizukuCard(
     state: com.example.freeze.shell.GatewayState,
@@ -250,22 +267,34 @@ private fun ShizukuCard(
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Shizuku 状态", style = MaterialTheme.typography.titleMedium)
-            Text(describe, style = MaterialTheme.typography.bodyLarge)
+            Crossfade(
+                targetState = describe,
+                animationSpec = tween(QUICK_MS, easing = FastOutSlowInEasing),
+                label = "shizuku-state"
+            ) { text ->
+                Text(text, style = MaterialTheme.typography.bodyLarge)
+            }
             // 原始错误直接摊开给用户看，便于判断到底是没装、没启动还是被拒；
             // 这些信息在本机自用场景下没有泄露风险，比猜更有用。
-            detail?.takeIf { it.isNotBlank() && state !is com.example.freeze.shell.GatewayState.Ready }
-                ?.let {
-                    Text(
-                        "原始错误：$it",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
+            val errorText = detail?.takeIf {
+                it.isNotBlank() && state !is com.example.freeze.shell.GatewayState.Ready
+            }
+            AnimatedVisibility(
+                visible = errorText != null,
+                enter = fadeIn(tween(QUICK_MS, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(QUICK_MS, easing = FastOutSlowInEasing))
+            ) {
+                Text(
+                    "原始错误：${errorText.orEmpty()}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onRefresh) { Text("重新检测") }
             }
             Text(
-                "重启设备或关闭无线调试后，Shizuku 会停止运行，需要重新打开 Shizuku 激活。",
+                "重启后需要重新激活 Shizuku。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -279,7 +308,7 @@ private fun AddTileCard(profiles: List<TileProfile>, onRequestAdd: () -> Unit) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("控制中心磁贴", style = MaterialTheme.typography.titleMedium)
             Text(
-                "本应用有 3 个快捷开关（槽位 1/2/3），每个槽位绑定一组动作组合。",
+                "3 个槽位，各绑定一组动作。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -288,7 +317,7 @@ private fun AddTileCard(profiles: List<TileProfile>, onRequestAdd: () -> Unit) {
             }
             Button(onClick = onRequestAdd) { Text("添加到控制中心") }
             Text(
-                "Android 13+ 可由此接口请求添加；部分厂商系统可能忽略该请求，请下拉控制中心 → 编辑 → 手动拖动磁贴。",
+                "厂商系统可能忽略此请求，届时请下拉控制中心 → 编辑 → 手动拖动。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -307,12 +336,19 @@ private fun ProfileCard(
     onAddAction: () -> Unit,
     onRun: (RunMode) -> Unit
 ) {
-    Card(Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth().animateContentSize(tween(SOFT_MS, easing = FastOutSlowInEasing))) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                val titleColor by animateColorAsState(
+                    targetValue = if (highlighted) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurface,
+                    animationSpec = tween(SOFT_MS, easing = FastOutSlowInEasing),
+                    label = "slot-title"
+                )
                 Text(
                     if (highlighted) "槽位 ${profile.id}（当前）" else "槽位 ${profile.id}",
                     style = MaterialTheme.typography.titleMedium,
+                    color = titleColor,
                     modifier = Modifier.weight(1f)
                 )
                 Text(if (profile.enabled) "已启用" else "已停用", style = MaterialTheme.typography.bodySmall)
@@ -348,18 +384,7 @@ private fun ProfileCard(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("再次点击自动恢复", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        if (profile.autoRestoreOnSecondTap) {
-                            "打开：点一次生效，再点一次按逆序恢复"
-                        } else {
-                            "关闭：每次点击都只执行生效，恢复请点下方「立即恢复」"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text("再次点击自动恢复", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 Switch(
                     checked = profile.autoRestoreOnSecondTap,
                     onCheckedChange = {
@@ -368,43 +393,47 @@ private fun ProfileCard(
                 )
             }
 
-            Text(
-                "动作（按顺序执行；恢复时按逆序执行反向动作）",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
+            Text("动作", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (profile.actions.isEmpty()) {
-                Text("还没有动作，点下面「添加动作」。", style = MaterialTheme.typography.bodySmall)
+                Text("点下方添加。", style = MaterialTheme.typography.bodySmall)
             }
 
             profile.actions.forEachIndexed { index, action ->
-                ActionRow(
-                    index = index,
-                    action = action,
-                    lastLog = latest[latestKey(action)],
-                    canMoveUp = index > 0,
-                    canMoveDown = index < profile.actions.lastIndex,
-                    onMoveUp = {
-                        val list = profile.actions.toMutableList()
-                        if (index > 0) {
-                            list.add(index - 1, list.removeAt(index))
+                AnimatedActionRow(rowKey = latestKey(action)) {
+                    ActionRow(
+                        index = index,
+                        action = action,
+                        lastLog = latest[latestKey(action)],
+                        canMoveUp = index > 0,
+                        canMoveDown = index < profile.actions.lastIndex,
+                        onMoveUp = {
+                            val list = profile.actions.toMutableList()
+                            if (index > 0) {
+                                list.add(index - 1, list.removeAt(index))
+                                onProfileChange(profile.copy(actions = list))
+                            }
+                        },
+                        onMoveDown = {
+                            val list = profile.actions.toMutableList()
+                            if (index < list.lastIndex) {
+                                list.add(index + 1, list.removeAt(index))
+                                onProfileChange(profile.copy(actions = list))
+                            }
+                        },
+                        onDelete = {
+                            val list = profile.actions.toMutableList()
+                            if (index in list.indices) list.removeAt(index)
                             onProfileChange(profile.copy(actions = list))
+                        },
+                        onToggleReverse = { checked ->
+                            val list = profile.actions.toMutableList()
+                            if (index in list.indices) {
+                                list[index] = list[index].withReverseOnSecondTap(checked)
+                                onProfileChange(profile.copy(actions = list))
+                            }
                         }
-                    },
-                    onMoveDown = {
-                        val list = profile.actions.toMutableList()
-                        if (index < list.lastIndex) {
-                            list.add(index + 1, list.removeAt(index))
-                            onProfileChange(profile.copy(actions = list))
-                        }
-                    },
-                    onDelete = {
-                        val list = profile.actions.toMutableList()
-                        if (index in list.indices) list.removeAt(index)
-                        onProfileChange(profile.copy(actions = list))
-                    }
-                )
+                    )
+                }
                 if (index != profile.actions.lastIndex) HorizontalDivider()
             }
 
@@ -419,13 +448,41 @@ private fun ProfileCard(
                     onClick = { onRun(RunMode.RESTORE) },
                     enabled = !running && profile.actions.isNotEmpty()
                 ) { Text("立即恢复") }
-                if (running) {
-                    CircularProgressIndicator(Modifier.size(20.dp))
-                    Text("执行中…", style = MaterialTheme.typography.bodySmall)
+                AnimatedVisibility(
+                    visible = running,
+                    enter = fadeIn(tween(QUICK_MS, easing = FastOutSlowInEasing)) +
+                        expandHorizontally(tween(SOFT_MS, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(QUICK_MS, easing = FastOutSlowInEasing)) +
+                        shrinkHorizontally(tween(QUICK_MS, easing = FastOutSlowInEasing))
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text("执行中…", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
     }
+}
+
+/**
+ * 动作行的进场动画：首次出现时淡入。
+ * 用动作内容作为 remember 的 key，所以单纯上下移动不会重播动画，
+ * 只有真正新增动作时才播一次，150ms 以内结束。
+ */
+@Composable
+private fun AnimatedActionRow(rowKey: String, content: @Composable () -> Unit) {
+    var shown by remember(rowKey) { mutableStateOf(false) }
+    LaunchedEffect(rowKey) { shown = true }
+    val alpha by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(QUICK_MS, easing = FastOutSlowInEasing),
+        label = "action-row-alpha"
+    )
+    Column(Modifier.alpha(alpha).animateContentSize(tween(SOFT_MS, easing = FastOutSlowInEasing))) { content() }
 }
 
 @Composable
@@ -437,7 +494,8 @@ private fun ActionRow(
     canMoveDown: Boolean,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onToggleReverse: (Boolean) -> Unit
 ) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -445,6 +503,10 @@ private fun ActionRow(
                 "${index + 1}. ${action.type.label}",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f)
+            )
+            Checkbox(
+                checked = action.reverseOnSecondTap,
+                onCheckedChange = onToggleReverse
             )
             TextButton(onClick = onMoveUp, enabled = canMoveUp) { Text("↑") }
             TextButton(onClick = onMoveDown, enabled = canMoveDown) { Text("↓") }
@@ -458,14 +520,21 @@ private fun ActionRow(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
-        Text(
-            if (lastLog == null) "尚未执行"
-            else "最近：${lastLog.timeText()} ${lastLog.resultText()} ${lastLog.message}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
+        val logText = if (lastLog == null) "尚未执行"
+        else "最近：${lastLog.timeText()} ${lastLog.resultText()} ${lastLog.message}"
+        Crossfade(
+            targetState = logText,
+            animationSpec = tween(QUICK_MS, easing = FastOutSlowInEasing),
+            label = "action-log"
+        ) { text ->
+            Text(
+                text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
