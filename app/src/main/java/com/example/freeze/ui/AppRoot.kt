@@ -77,6 +77,7 @@ import com.example.freeze.model.Action
 import com.example.freeze.model.ActionType
 import com.example.freeze.model.TileIcons
 import com.example.freeze.model.TileProfile
+import com.example.freeze.model.withReverseOnSecondTap
 import com.example.freeze.shell.ShizukuShellGateway
 import com.example.freeze.shell.describeGateway
 import com.example.freeze.tile.Tile1Service
